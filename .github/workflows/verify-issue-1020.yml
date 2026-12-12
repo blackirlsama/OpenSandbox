@@ -8,21 +8,53 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: '3.10'
       - uses: astral-sh/setup-uv@v7
-      - name: Run Docker service tests
+      - name: Run full server test suite and coverage gate
         working-directory: server
         run: |
           uv sync --locked --all-groups
-          uv run --no-sync pytest -q tests/test_docker_service.py tests/test_validators.py
           uv run --no-sync ruff check
+          uv run --no-sync pytest -q --cov=opensandbox_server --cov-report=term:skip-covered --cov-fail-under=80
       - name: Mount and exercise a local named volume
         working-directory: server
         run: uv run --no-sync python ../verify_named_volume.py
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.10'
+      - uses: astral-sh/setup-uv@v7
+      - name: Run upstream Windows server test selection
+        working-directory: server
+        shell: pwsh
+        run: |
+          uv sync --locked --all-groups
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $db = (Join-Path $env:RUNNER_TEMP 'opensandbox-1020-test.db').Replace('\', '/')
+          $env:SANDBOX_CONFIG_PATH = Join-Path $env:RUNNER_TEMP 'opensandbox-1020-test.toml'
+          (Get-Content -Raw tests/testdata/config.toml).Replace('/tmp/opensandbox-server-test.db', $db) |
+            Set-Content -LiteralPath $env:SANDBOX_CONFIG_PATH -Encoding utf8NoBOM
+          uv run --no-sync pytest -q `
+            tests/test_module_imports.py `
+            tests/test_config.py `
+            tests/test_validators.py `
+            tests/test_schema.py `
+            tests/test_docker_service.py `
+            tests/test_docker_windows_profile.py `
+            tests/test_ossfs_mixin.py `
+            tests/k8s/test_k8s_windows_profile.py `
+            tests/k8s/test_batchsandbox_provider.py `
+            tests/k8s/test_agent_sandbox_provider.py `
+            tests/k8s/test_kubernetes_service.py
+          exit $LASTEXITCODE
