@@ -1449,7 +1449,7 @@ def _is_literal_ip_upstream(value: str) -> bool:
 
 
 class RuntimeConfig(BaseModel):
-    type: Literal["docker", "kubernetes"] = Field(
+    type: Literal["docker", "kubernetes", "swarm"] = Field(
         ...,
         description="Active sandbox runtime implementation.",
     )
@@ -1484,6 +1484,28 @@ class RuntimeConfig(BaseModel):
             "EXECD_ISOLATION_CONFIG and ignores request values for that key."
         ),
     )
+
+
+class SwarmRuntimeConfig(BaseModel):
+    """Configuration for a deployment on one Swarm manager."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    deployment: str = Field(pattern=r"^[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?$")
+    management_network: str = Field(min_length=1)
+    relay_image: str = Field(min_length=1)
+    resolver_key_file: str = Field(min_length=1)
+    prepared_images: dict[str, str] = Field(min_length=1)
+    placement_constraints: list[str] = Field(default_factory=list)
+    startup_timeout_seconds: int = Field(default=120, ge=1, le=3600)
+
+    @field_validator("prepared_images")
+    @classmethod
+    def validate_prepared_images(cls, images: dict[str, str]) -> dict[str, str]:
+        if any(not source.strip() or not re.fullmatch(r"[^@\s]+@sha256:[0-9a-f]{64}", image)
+               for source, image in images.items()):
+            raise ValueError("Swarm prepared images must reference a sha256 digest")
+        return images
 
 
 class SecureRuntimeConfig(BaseModel):
@@ -1859,6 +1881,7 @@ class AppConfig(BaseModel):
         description="OpenTelemetry export for SDK metrics ingestion (Phase 1: create latency).",
     )
     runtime: RuntimeConfig = Field(..., description="Sandbox runtime configuration.")
+    swarm: Optional[SwarmRuntimeConfig] = None
     kubernetes: Optional[KubernetesRuntimeConfig] = None
     agent_sandbox: Optional["AgentSandboxRuntimeConfig"] = None
     ingress: Optional[IngressConfig] = None
@@ -1879,6 +1902,8 @@ class AppConfig(BaseModel):
     )
     @model_validator(mode="after")
     def validate_runtime_blocks(self) -> "AppConfig":
+        if self.runtime.type != "swarm" and self.swarm is not None:
+            raise ValueError("The swarm block requires runtime.type = 'swarm'.")
         if self.runtime.type == "docker":
             if self.kubernetes is not None:
                 raise ValueError("Kubernetes block must be omitted when runtime.type = 'docker'.")
@@ -1899,8 +1924,19 @@ class AppConfig(BaseModel):
                 raise ValueError(
                     "agent_sandbox block requires kubernetes.workload_provider = 'agent-sandbox'."
                 )
-        else:
-            raise ValueError(f"Unsupported runtime type '{self.runtime.type}'.")
+        elif self.runtime.type == "swarm":
+            if self.swarm is None:
+                raise ValueError("The swarm block is required when runtime.type = 'swarm'.")
+            if not os.environ.get(API_KEY_ENV_VAR, self.server.api_key or "").strip():
+                raise ValueError("Swarm requires server.api_key.")
+            if self.ingress is None or self.ingress.mode != INGRESS_MODE_GATEWAY:
+                raise ValueError("Swarm requires ingress.mode = 'gateway'.")
+            if any(block is not None for block in (
+                self.kubernetes, self.agent_sandbox, self.tenants, self.egress,
+            )) or (self.secure_runtime is not None and self.secure_runtime.type):
+                raise ValueError("Swarm requires single-tenant mode without egress or alternate runtimes.")
+            if self.renew_intent.enabled or self.automation.idle_pause.enabled:
+                raise ValueError("Swarm does not support access-driven renewal or idle pause.")
         upstream_proxy = self.egress.upstream_proxy if self.egress else None
         if upstream_proxy is not None:
             if self.runtime.type == "docker" and upstream_proxy.ca_secret_name is not None:

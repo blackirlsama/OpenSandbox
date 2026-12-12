@@ -201,6 +201,7 @@ export default withMermaid(defineConfig({
               text: "ACK Deployment",
               link: "/deployment/ack",
             },
+            { text: "Docker Swarm", link: "/deployment/swarm" },
           ],
         },
       ],

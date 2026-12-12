@@ -131,6 +131,7 @@ from opensandbox_server.services.constants import (  # noqa: E402
     SandboxErrorCodes,
 )
 from opensandbox_server.services.extension_service import require_extension_service  # noqa: E402
+from opensandbox_server.services.swarm.service import SwarmSandboxService  # noqa: E402
 from opensandbox_server.services.runtime_resolver import (  # noqa: E402
     validate_secure_runtime_on_startup,
 )
@@ -238,6 +239,9 @@ async def lifespan(app: FastAPI):
 
     setup_otel_metrics(app_config.otel)
     setup_otel_tracing(app_config.otel)
+
+    if isinstance(sandbox_service, SwarmSandboxService):
+        await sandbox_service.start()
 
     yield
 
@@ -359,6 +363,11 @@ app.include_router(proxy_router, prefix="/v1")
 app.include_router(policy_router, prefix="/v1")
 app.include_router(credential_vault_router, prefix="/v1")
 app.include_router(jwks_router, prefix="/v1")
+
+if isinstance(sandbox_service, SwarmSandboxService):
+    from opensandbox_server.api.swarm import swarm_router
+
+    app.include_router(swarm_router(sandbox_service))
 
 DEFAULT_ERROR_CODE = "GENERAL::UNKNOWN_ERROR"
 DEFAULT_ERROR_MESSAGE = "An unexpected error occurred."

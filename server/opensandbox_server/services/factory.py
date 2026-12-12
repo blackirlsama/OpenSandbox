@@ -44,13 +44,18 @@ def create_sandbox_service(
 
     logger.info(f"Creating sandbox service with type: {selected_type}")
 
+    if selected_type == "swarm":
+        from opensandbox_server.services.swarm.gateway import create_swarm_service
+
+        return create_swarm_service(active_config)
+
     implementations = {
         "docker": DockerSandboxService,
         "kubernetes": KubernetesSandboxService,
     }
 
     if selected_type not in implementations:
-        supported_types = ", ".join(implementations.keys())
+        supported_types = ", ".join((*implementations, "swarm"))
         raise ValueError(
             f"Unsupported sandbox service type: {selected_type}. "
             f"Supported types: {supported_types}"

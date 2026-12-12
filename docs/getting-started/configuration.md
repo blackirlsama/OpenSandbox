@@ -55,6 +55,7 @@ If `server.api_key` is empty, the server runs without authentication. In non-int
 | `[proxy]` | Server-side sandbox proxy target selection; use host mappings when the server cannot route to sandbox IPs |
 | `[docker]` | Docker runtime networking, host address, and image-pull settings |
 | `[kubernetes]` | Kubernetes runtime: `workload_provider`, `batchsandbox_template_file` |
+| `[swarm]` | Worker placement, prepared images, and ingress relays for [Docker Swarm](/deployment/swarm) |
 | `[egress]` | Egress sidecar for `networkPolicy` enforcement |
 | `[ingress]` | Ingress gateway configuration |
 | `[secure_runtime]` | Secure container runtime (gVisor, Kata, Firecracker) |

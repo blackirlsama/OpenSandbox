@@ -486,6 +486,14 @@ def get_sandbox_endpoint(
     an unsigned route. Omit ``expires`` for the unsigned/legacy response shape.
     Endpoint resolution does not perform a service health check.
     """
+    if use_server_proxy:
+        from opensandbox_server.services.swarm.service import SwarmSandboxService
+
+        if isinstance(sandbox_service, SwarmSandboxService):
+            raise HTTPException(400, detail={
+                "code": SandboxErrorCodes.API_NOT_SUPPORTED,
+                "message": "Swarm endpoints require the ingress gateway.",
+            })
     if use_server_proxy and expires is not None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

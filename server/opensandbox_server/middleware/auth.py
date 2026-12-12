@@ -29,6 +29,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from opensandbox_server.config import AppConfig, get_config
+from opensandbox_server.services.constants import SWARM_RESOLVER_PATH
 from opensandbox_server.services.egress_signing import is_valid_kid
 from opensandbox_server.tenants.context import set_current_tenant
 from opensandbox_server.tenants.provider import TenantProvider, TenantProviderUnavailable
@@ -98,6 +99,13 @@ class AuthMiddleware(BaseHTTPMiddleware):
         return self.tenant_provider is not None
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
+        if (
+            self.config.runtime.type == "swarm"
+            and request.method == "GET"
+            and request.url.path == SWARM_RESOLVER_PATH
+        ):
+            # The resolver verifies its dedicated credential in the handler.
+            return await call_next(request)
         if any(request.url.path.startswith(path) for path in self.EXEMPT_PATHS):
             return await call_next(request)
 

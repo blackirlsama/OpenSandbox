@@ -17,6 +17,7 @@ Example files: [`example.config.toml`](opensandbox_server/examples/example.confi
 5. [`[runtime]`](#runtime--required)
 6. [`[docker]`](#docker--only-when-runtime--docker)
 7. [`[kubernetes]`](#kubernetes--only-when-runtime--kubernetes)
+   - [`[swarm]`](#swarm--only-when-runtime--swarm)
 8. [`[agent_sandbox]`](#agent_sandbox--only-with-kubernetes--agent-sandbox)
 9. [`[ingress]`](#ingress)
 10. [`[egress]`](#egress)
@@ -41,6 +42,7 @@ Example files: [`example.config.toml`](opensandbox_server/examples/example.confi
 | `[runtime]` | **Yes** | Always |
 | `[docker]` | No | `runtime.type = "docker"` |
 | `[kubernetes]` | No | `runtime.type = "kubernetes"` (defaults applied if missing) |
+| `[swarm]` | For Swarm | `runtime.type = "swarm"` |
 | `[agent_sandbox]` | No | Only with `kubernetes.workload_provider = "agent-sandbox"` |
 | `[ingress]` | No | Ingress exposure mode |
 | `[egress]` | No | Needed when clients create sandboxes with `networkPolicy` |
@@ -101,7 +103,7 @@ The server-proxied data path (`/sandboxes/{id}/proxy/{port}`) is deprecated: no 
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `type` | string | — | **`docker`** or **`kubernetes`**. |
+| `type` | string | — | **`docker`**, **`kubernetes`**, or **`swarm`**. |
 | `execd_image` | string | — | OCI image containing the **execd** binary (in-sandbox bootstrap). |
 | `execd_run_as_init` | boolean | `true` | Run execd as sandbox init (OSEP-0018): execd becomes PID 1 owning child reaping, signal forwarding, and the container lifecycle. This switch only injects `EXECD_INIT=1`; the hardening floor (cap-drop/seccomp/no-new-privileges) is **not** included by default — it stays off unless an execd isolation config enables it (`[hardening] enabled = true`, staged via `EXECD_ISOLATION_CONFIG`). Set `false` for the classic background-and-wait topology. fsb template builds bake `EXECD_INIT=1` into the golden image instead: execd runs as a subreaper under the fsb guest init, so reaping and signal forwarding still apply but the PID 1 signal shield does not. |
 | `execd_isolation_config` | string | unset | Path to the operator's isolation TOML inside Docker and Kubernetes pod-based sandboxes (not `templateId`/fsb fast-sandbox sandboxes). When set for supported sandbox types, the server injects this path as `EXECD_ISOLATION_CONFIG` and ignores request values for that key. The file must be provisioned at that path. Omit this setting to allow creator-managed paths. |
@@ -126,6 +128,20 @@ The server-proxied data path (`/sandboxes/{id}/proxy/{port}`) is deprecated: no 
 | `publish_host` | string | `"0.0.0.0"` | Address Docker publishes sandbox ports on. Use `127.0.0.1` (server on host) or the bridge gateway IP (server in container) to keep ports off public interfaces; the server then reaches sandbox ports at that address. Must be an IPv4 address. |
 
 ---
+
+## `[swarm]` — only when `runtime.type = "swarm"`
+
+This runtime requires a Linux Swarm manager, a lifecycle API key, and gateway mode. See the [deployment guide](../docs/deployment/swarm.md).
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `deployment` | Required | Lowercase DNS label of up to 24 characters that scopes ownership of Swarm services, relays, and overlays. |
+| `management_network` | Required | Name or ID of a dedicated internal Docker bridge shared by the lifecycle server, Ingress, and trusted relays. |
+| `relay_image` | Required | OpenSandbox Ingress image built with the Swarm relay command. |
+| `resolver_key_file` | Required | Path to a file containing 64 lowercase hexadecimal characters. Mount the same file into Ingress. |
+| `prepared_images` | Required | Map from request image names to registry references pinned by SHA-256 digest. |
+| `placement_constraints` | `[]` | Swarm constraints in addition to Linux worker eligibility. |
+| `startup_timeout_seconds` | `120` | Time allowed for task scheduling and execd readiness before the sandbox is reclaimed. |
 
 ## `[kubernetes]` — only when `runtime.type = "kubernetes"`
 
@@ -196,7 +212,7 @@ The kubernetes runtime also serves fsb (`fsb-`) sandboxes side by side; these fi
 
 ## `[ingress]`
 
-Ingress exposure for sandbox endpoints. With `runtime.type = "docker"`, only `mode = "direct"` is allowed. `secure_access` is currently Kubernetes-only and requires `mode = "gateway"`.
+Ingress exposure for sandbox endpoints. Docker uses `mode = "direct"`. Swarm uses `mode = "gateway"` and authenticates every sandbox route. Kubernetes and Swarm both support `secure_access` signing keys in gateway mode.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
