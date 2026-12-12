@@ -1,0 +1,28 @@
+name: Verify Docker volume subPath
+
+on:
+  push:
+    branches: [verify/docker-volume-subpath-1020]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v7
+      - name: Run Docker service tests
+        working-directory: server
+        run: |
+          uv sync --locked --all-groups
+          uv run --no-sync pytest -q tests/test_docker_service.py tests/test_validators.py
+          uv run --no-sync ruff check
+      - name: Mount and exercise a local named volume
+        working-directory: server
+        run: uv run --no-sync python ../verify_named_volume.py
