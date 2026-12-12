@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +41,7 @@ import (
 	"github.com/alibaba/opensandbox/ingress/pkg/routescope"
 	"github.com/alibaba/opensandbox/ingress/pkg/sandbox"
 	"github.com/alibaba/opensandbox/ingress/pkg/signature"
+	"github.com/alibaba/opensandbox/ingress/pkg/swarmrelay"
 	"github.com/alibaba/opensandbox/ingress/pkg/telemetry"
 	"github.com/alibaba/opensandbox/ingress/pkg/wake"
 )
@@ -71,6 +73,12 @@ func validateHTTPConnectionPool(maxIdleConns, maxIdleConnsPerHost int, idleConnT
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "swarm-relay" {
+		if err := swarmrelay.Run(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	version.EchoVersion("OpenSandbox Ingress")
 
 	flag.InitFlags()
@@ -98,6 +106,11 @@ func main() {
 	var secure *signature.Verifier
 	var scopeVerifier *routescope.Verifier
 	fastPathEnabled := strings.TrimSpace(flag.FastPathEndpoint) != ""
+	if providerType == sandbox.ProviderTypeSwarm &&
+		(fastPathEnabled || flag.WakeEnabled || flag.FastPathAuthEnabled ||
+			flag.RenewIntentEnabled || flag.ActivityEnabled) {
+		log.Fatal("Swarm ingress cannot enable FastPath, wake, activity tracking, or access-driven renewal")
+	}
 	if keyStr := strings.TrimSpace(flag.SecureAccessKeys); keyStr != "" {
 		keys, parseErr := signature.ParseKeys(keyStr)
 		if parseErr != nil {
@@ -114,7 +127,8 @@ func main() {
 
 	var kubeConfig *rest.Config
 	var err error
-	if providerType != sandbox.ProviderTypeFastSandbox || flag.WakeEnabled || flag.FastPathAuthEnabled {
+	if (providerType != sandbox.ProviderTypeFastSandbox && providerType != sandbox.ProviderTypeSwarm) ||
+		flag.WakeEnabled || flag.FastPathAuthEnabled {
 		kubeConfig, err = flag.ClientConfig.GetRESTConfig()
 		if err != nil {
 			log.Panicf("Error loading Kubernetes client config: %v", err)
@@ -129,7 +143,12 @@ func main() {
 
 	var sandboxProvider sandbox.Provider
 	var fsbProvider *sandbox.FastSandboxProvider
-	if providerType != sandbox.ProviderTypeFastSandbox {
+	if providerType == sandbox.ProviderTypeSwarm {
+		sandboxProvider, err = sandbox.NewSwarmProvider(
+			os.Getenv("OPENSANDBOX_SWARM_RESOLVER_URL"),
+			os.Getenv("OPENSANDBOX_SWARM_RESOLVER_KEY_FILE"),
+		)
+	} else if providerType != sandbox.ProviderTypeFastSandbox {
 		cfg := rest.CopyConfig(kubeConfig)
 		cfg.ContentType = runtime.ContentTypeProtobuf
 		cfg.UserAgent = "opensandbox-ingress/" + version.GitCommit

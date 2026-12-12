@@ -24,6 +24,7 @@ type ProviderType string
 const (
 	ProviderTypeBatchSandbox ProviderType = "batchsandbox"
 	ProviderTypeAgentSandbox ProviderType = "agent-sandbox"
+	ProviderTypeSwarm        ProviderType = "swarm"
 	// ProviderTypeFastSandbox selects FastPath-backed routing without a Kubernetes provider.
 	ProviderTypeFastSandbox ProviderType = "fast-sandbox"
 
